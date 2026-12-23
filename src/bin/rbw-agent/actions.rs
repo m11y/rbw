@@ -1,5 +1,7 @@
 use anyhow::Context as _;
 
+pub mod yolo;
+
 pub async fn register(
     sock: &mut crate::sock::Sock,
     environment: &rbw::protocol::Environment,
@@ -1027,10 +1029,18 @@ fn note_unlock(
             || db.reprompt_mac.as_deref() != Some(macs.reprompt.as_str())
             || (macs.item_keys.is_some()
                 && db.item_keys_mac != macs.item_keys)
+            || (macs.ssh_entries.is_some()
+                && db.ssh_entries_mac != macs.ssh_entries)
         {
             db.known_mac = Some(macs.known);
             db.reprompt_mac = Some(macs.reprompt);
-            db.item_keys_mac = macs.item_keys;
+            // Don't turn a failed verification into a missing legacy MAC.
+            if macs.item_keys.is_some() {
+                db.item_keys_mac = macs.item_keys;
+            }
+            if macs.ssh_entries.is_some() {
+                db.ssh_entries_mac = macs.ssh_entries;
+            }
             changed = true;
         }
     }
@@ -1185,7 +1195,10 @@ async fn keep_sync_error(
 ) {
     // as a sync that succeeds writes the db: with the state locked, to the
     // db as it is on disk now
-    let _locked = state.lock().await;
+    let mut locked = state.lock().await;
+    if rbw::error::code(error) == rbw::protocol::ErrorCode::NotLoggedIn {
+        locked.yolo.off();
+    }
     let Ok(mut db) = load_db().await else {
         return;
     };
@@ -1228,6 +1241,7 @@ fn note_sync_error(
 #[must_use]
 struct Learned {
     keys: KeysAfterSync,
+    revoke_yolo: bool,
     #[cfg(target_os = "macos")]
     protected_key_changed: bool,
 }
@@ -1245,6 +1259,9 @@ enum KeysAfterSync {
 
 impl Learned {
     fn apply(self, state: &mut crate::state::State) {
+        if self.revoke_yolo {
+            state.yolo.off();
+        }
         match self.keys {
             KeysAfterSync::Same => {}
             KeysAfterSync::Refreshed(unlocked) => {
@@ -1296,6 +1313,8 @@ fn learn_sync(
         != Some(synced.protected_private_key.as_str())
         || db.protected_org_keys != synced.protected_org_keys
         || db.account_keys != synced.account_keys;
+    let revoke_yolo = keys_changed
+        || db.protected_key.as_deref() != Some(synced.protected_key.as_str());
     let keys = match &state.priv_key {
         Some(key) if !state.needs_unlock() && keys_changed => {
             match rbw::actions::unlock_with_key(
@@ -1346,6 +1365,7 @@ fn learn_sync(
             db.known_mac = Some(macs.known);
             db.reprompt_mac = Some(macs.reprompt);
             db.item_keys_mac = macs.item_keys;
+            db.ssh_entries_mac = macs.ssh_entries;
         }
     }
     db.last_sync =
@@ -1353,6 +1373,7 @@ fn learn_sync(
     db.sync_error = None;
     Ok(Learned {
         keys,
+        revoke_yolo,
         #[cfg(target_os = "macos")]
         protected_key_changed,
     })
@@ -1808,6 +1829,29 @@ pub async fn unlock_entry(
     state.unlock_entry(id);
     drop(state);
     respond_ack(sock).await
+}
+
+// As for an entry reprompt, a password must open this very vault. The
+// caller cannot supply one over the control socket.
+#[cfg(not(target_os = "macos"))]
+pub async fn approve_yolo(
+    state: &std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    environment: &rbw::protocol::Environment,
+    client: &crate::sock::Sock,
+    reason: &str,
+) -> anyhow::Result<()> {
+    let password = rbw::pinentry::getpin_until(
+        &config_pinentry().await?,
+        "Master Password",
+        reason,
+        None,
+        environment,
+        true,
+        client.closed(),
+    )
+    .await?;
+    let account = PasswordCheck::load(&*state.lock().await).await?;
+    account.check(&password).await
 }
 
 // Asks pinentry for the master password, three times at most.
@@ -2763,6 +2807,13 @@ async fn load_ssh_key_entries(
             matches!(entry.data, rbw::db::EntryData::SshKey { .. })
         })
         .collect();
+    open_ssh_key_entries(state, ssh_keys).await
+}
+
+async fn open_ssh_key_entries(
+    state: &std::sync::Arc<tokio::sync::Mutex<crate::state::State>>,
+    ssh_keys: Vec<rbw::db::Entry>,
+) -> anyhow::Result<Vec<rbw::db::Entry>> {
     if ssh_keys.iter().all(|entry| entry.blob.is_none()) {
         return Ok(ssh_keys);
     }

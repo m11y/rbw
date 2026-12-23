@@ -2701,7 +2701,7 @@ fn edit_reads(
     }
 }
 
-fn write_edit(
+pub fn write_edit(
     db: &rbw::db::Db,
     user_id: &str,
     entry: &rbw::db::Entry,
