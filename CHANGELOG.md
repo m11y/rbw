@@ -4,18 +4,20 @@
 
 ### Added
 
-* `rbw ssh-agent yolo` lets selected SSH keys sign without asking for up to
-  24 hours, even after the vault locks on its idle timer. Only keys with a
-  checked `rbw.ssh.yolo` checkbox and no master password re-prompt can be
-  selected. YOLO uses the local vault by default, including after an
-  upgrade; `--sync` refreshes it first. `rbw ssh-agent yolo init`
-  always syncs and adds missing checkboxes without changing existing
-  ones. Both show elapsed time during sync, including the first login.
-  If no key is eligible, rbw explains why for each key.
-  `--allow-forwarded` also lets the selected keys sign one OpenSSH agent
-  forwarding hop away for this authorization. `rbw ssh-agent yolo status`
-  shows the scope, keys and time left; `rbw ssh-agent yolo off` and
-  `rbw lock` end the authorization.
+* `rbw ssh-agent yolo on` lets opted-in SSH keys sign without asking for
+  up to 24 hours, even after the vault locks on its idle timer. All keys
+  with a checked `rbw.ssh.yolo` checkbox and no master password re-prompt
+  are authorized after printing their status, the security notice, and
+  passing fresh verification; `--ttl` sets the duration (or omit it to
+  choose 8h, 16h or custom hours interactively). YOLO uses the local vault
+  by default, including after an upgrade; `--sync` refreshes it first.
+  `rbw ssh-agent yolo keys` always syncs and lets you toggle `rbw.ssh.yolo`
+  checkboxes on writable SSH keys in Bitwarden. Both show elapsed time
+  during sync, including the first login. If no key is eligible, rbw
+  explains why for each key. `--allow-forwarded` also lets the authorized
+  keys sign one OpenSSH agent forwarding hop away for this authorization.
+  `rbw ssh-agent yolo status` shows the scope, keys and time left;
+  `rbw ssh-agent yolo off` and `rbw lock` end the authorization.
 
 ## [1.24.0] - 2026-12-23
 

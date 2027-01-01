@@ -154,7 +154,7 @@ fn unlocked(state: &mut State) -> anyhow::Result<&mut Yolo> {
 
 fn snapshot(state: &State) -> anyhow::Result<Vec<Entry>> {
     state.known.as_ref().and_then(|known| known.ssh_entries.clone()).ok_or_else(|| {
-        anyhow::anyhow!("could not verify the local vault; use `rbw ssh-agent yolo --sync` to refresh it")
+        anyhow::anyhow!("could not verify the local vault; use `rbw ssh-agent yolo on --sync` to refresh it")
     })
 }
 
@@ -325,6 +325,8 @@ mod tests {
                 fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
                 algorithm: "ssh-ed25519".into(),
                 policy: YoloPolicy::Enabled,
+                target: None,
+                read_only: false,
             },
             identity: Identity {
                 pubkey: key.public_key().key_data().clone(),

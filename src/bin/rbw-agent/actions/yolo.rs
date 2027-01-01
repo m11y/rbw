@@ -1,5 +1,7 @@
 use rbw::db::{Entry, EntryData};
-use rbw::protocol::{Environment, YoloKey, YoloPolicy, YOLO_FIELD};
+use rbw::protocol::{
+    Environment, YoloKey, YoloPolicy, YoloTarget, YOLO_FIELD,
+};
 use ssh_agent_lib::ssh_key::{HashAlg, PrivateKey, PublicKey};
 
 pub struct Candidate {
@@ -135,8 +137,21 @@ pub async fn keys(
         else {
             continue;
         };
-        let policy = if let Some(blocked) = blocked {
-            blocked
+        let target = if blocked.is_none() && !entry.read_only {
+            entry
+                .revision_date
+                .as_ref()
+                .filter(|revision| !revision.trim().is_empty())
+                .map(|revision| YoloTarget {
+                    id: entry.id.clone(),
+                    revision: revision.clone(),
+                    shared: entry.org_id.is_some(),
+                })
+        } else {
+            None
+        };
+        let (policy, target) = if let Some(blocked) = blocked {
+            (blocked, None)
         } else {
             match checkbox_value(
                 &mut state,
@@ -146,20 +161,12 @@ pub async fn keys(
             )
             .await
             {
-                Ok(Some(true)) => YoloPolicy::Enabled,
-                Ok(Some(false)) => YoloPolicy::Disabled,
-                Ok(None) if !entry.read_only => match &entry.revision_date {
-                    Some(revision) if !revision.trim().is_empty() => {
-                        YoloPolicy::Missing {
-                            id: entry.id.clone(),
-                            revision: revision.clone(),
-                            shared: entry.org_id.is_some(),
-                        }
-                    }
-                    _ => YoloPolicy::Unavailable,
-                },
-                Ok(None) => YoloPolicy::ReadOnly,
-                Err(_) => YoloPolicy::InvalidField,
+                Ok(Some(true)) => (YoloPolicy::Enabled, target),
+                Ok(Some(false)) => (YoloPolicy::Disabled, target),
+                Ok(None) if target.is_some() => (YoloPolicy::Missing, target),
+                Ok(None) if entry.read_only => (YoloPolicy::ReadOnly, None),
+                Ok(None) => (YoloPolicy::Unavailable, None),
+                Err(_) => (YoloPolicy::InvalidField, None),
             }
         };
         let fingerprint = fingerprint.to_string();
@@ -195,6 +202,8 @@ pub async fn keys(
                 fingerprint,
                 algorithm: public.algorithm().to_string(),
                 policy,
+                target,
+                read_only: entry.read_only,
             },
             identity: ssh_agent_lib::proto::Identity {
                 pubkey: public.key_data().clone(),
@@ -400,31 +409,46 @@ mod test {
     }
 
     #[tokio::test]
-    async fn init_only_offers_new_writable_entries_not_unchecked_or_conflicting_ones(
+    async fn keys_offers_writable_missing_and_configured_entries_not_readonly_or_conflicting_ones(
     ) {
         let ssh = key(5);
         let mut item = entry(ssh.public_key(), &ssh);
         item.revision_date = Some("first".into());
         item.fields.clear();
-        let policy = async |item: &Entry| {
+        let info = async |item: &Entry| {
             candidates(std::slice::from_ref(item), &[])
                 .await
                 .unwrap()
                 .remove(0)
                 .info
-                .policy
         };
-        assert!(matches!(policy(&item).await, YoloPolicy::Missing { .. }));
+        let missing = info(&item).await;
+        assert_eq!(missing.policy, YoloPolicy::Missing);
+        assert!(missing.target.is_some());
         item.read_only = true;
-        assert_eq!(policy(&item).await, YoloPolicy::ReadOnly);
+        let ro_missing = info(&item).await;
+        assert_eq!(ro_missing.policy, YoloPolicy::ReadOnly);
+        assert!(ro_missing.target.is_none());
+        item.fields.push(checkbox());
+        let ro_enabled = info(&item).await;
+        assert_eq!(ro_enabled.policy, YoloPolicy::Enabled);
+        assert!(ro_enabled.target.is_none());
+        assert!(ro_enabled.read_only);
         item.read_only = false;
-        item.fields.push(Field {
+        let enabled = info(&item).await;
+        assert_eq!(enabled.policy, YoloPolicy::Enabled);
+        assert!(enabled.target.is_some());
+        item.fields = vec![Field {
             value: Some("false".into()),
             ..checkbox()
-        });
-        assert_eq!(policy(&item).await, YoloPolicy::Disabled);
+        }];
+        let disabled = info(&item).await;
+        assert_eq!(disabled.policy, YoloPolicy::Disabled);
+        assert!(disabled.target.is_some());
         item.fields.push(checkbox());
-        assert_eq!(policy(&item).await, YoloPolicy::InvalidField);
+        let invalid = info(&item).await;
+        assert_eq!(invalid.policy, YoloPolicy::InvalidField);
+        assert!(invalid.target.is_none());
     }
 
     #[tokio::test]

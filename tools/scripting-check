@@ -3273,19 +3273,19 @@ while read -r command; do
 done''')
         rbw.run("config", "set", "pinentry", pinentry)
         rbw.run("config", "set", "sync_interval", "0")
-        run("8h", "rbw login", 0)
+        run("on --ttl 8h", "rbw login", 0)
         proxy.before = lambda method, path, body: (
             (500, b"") if path.startswith("/api/sync") else None)
-        output = run("init", "Logging in and syncing vault...", 1)
+        output = run("keys", "Logging in and syncing vault...", 1)
         check("the first login leaves the terminal to pinentry",
               output.count("Logging in and syncing vault...") == 1
               and "Login and sync failed (" in output)
-        run("8h", "rbw login", 0)
+        run("on --ttl 8h", "rbw login", 0)
         proxy.before = lambda method, path, body: None
-        output = run("--sync", "no SSH keys found after syncing", 1)
+        output = run("on --sync", "no SSH keys found after syncing", 1)
         check("finishing an interrupted login shows progress", "Syncing vault... done" in output)
         rbw.run("purge")
-        output = run("init", "Nothing changed", 1, success=True)
+        output = run("keys", "No SSH keys found in the vault.", 1, success=True)
         check("a new login reports the time after pinentry", "Login and sync done (" in output)
         rbw.run("item", "create", stdin=json.dumps({
             "type": 5, "name": "Laptop", "sshKey": {"privateKey": SSH_PRIVATE_KEY},
@@ -3295,14 +3295,14 @@ done''')
         del db["ssh_entries_mac"]
         save_local_vault(path, db)
         proxy.before = lambda method, path, body: (500, b"")
-        output = run("8h", "(unchecked)", 0)
-        check("an unchecked key needs editing, not initialization",
-              "check rbw.ssh.yolo in Bitwarden" in output and "yolo init" not in output)
-        run("8h --sync", "Syncing vault... failed", 1)
+        output = run("on --ttl 8h", "(unchecked)", 0)
+        check("an unchecked key points to yolo keys",
+              "rbw ssh-agent yolo keys" in output)
+        run("on --ttl 8h --sync", "Syncing vault... failed", 1)
         proxy.before = lambda method, path, body: None
-        run("init", "1 already configured", 1, success=True)
+        run("on --ttl 8h --sync", "(unchecked)", 1)
         rbw.stop()
-        run("8h", "(unchecked)", 0)
+        run("on --ttl 8h", "(unchecked)", 0)
     finally:
         rbw.stop()
         proxy.stop()

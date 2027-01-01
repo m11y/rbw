@@ -1210,6 +1210,8 @@ mod tests {
                 fingerprint: private.fingerprint(HashAlg::Sha256).to_string(),
                 algorithm: "ssh-ed25519".into(),
                 policy: rbw::protocol::YoloPolicy::Enabled,
+                target: None,
+                read_only: false,
             },
             identity: ssh_agent_lib::proto::Identity {
                 pubkey: pubkey.clone(),

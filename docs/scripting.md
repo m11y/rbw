@@ -351,55 +351,57 @@ to restore the default unlock prompt.
 
 ### SSH YOLO
 
-Run `rbw ssh-agent yolo init` in a terminal to set up keys for unattended
-work such as signing Git commits. It always syncs first and offers only SSH keys
-missing the `rbw.ssh.yolo` **Checkbox** (Boolean) custom field. Nothing
-starts checked. Space checks a key to make it eligible. Enter reviews all
-changes, including any organization items. Only after confirmation does
-rbw add the field in Bitwarden: checked on selected keys, unchecked on
-the rest. This does not authorize signing. The next run leaves existing
-choices alone and offers new keys. Writes are per item, not atomic. If one
-fails, run `init` again to see what remains.
+Run `rbw ssh-agent yolo keys` in a terminal to configure which SSH keys
+are allowed for unattended work such as signing Git commits. It always
+syncs first and lists all SSH keys in the vault. Checked keys start
+selected; unchecked and unconfigured keys start unselected. Type to
+filter the list, move with the arrow keys and toggle with Space. Filtering
+doesn't deselect hidden keys. Enter reviews only the changes, including
+any organization items; Escape cancels. Only after confirmation does rbw
+update or add the `rbw.ssh.yolo` **Checkbox** (Boolean) custom field in
+Bitwarden. This does not authorize signing. Writes are per item, not
+atomic. If one fails, run `keys` again to see what remains.
 
-To change an existing choice, edit the checkbox in Bitwarden. Read-only
-items and conflicting fields are left alone. A text field with the value `true`
-doesn't count. Leave it unchecked or absent on other keys. The checkbox
-allows selection, not signing. Archived keys, keys with a master password
-re-prompt, duplicate checkboxes and keys listed more than once aren't
-eligible.
+Read-only items and conflicting fields are left alone. A text field with
+the value `true` doesn't count. Leave it unchecked or absent on other
+keys. The checkbox allows a key to be included when YOLO starts, not
+signing on its own. Archived keys, keys with a master password re-prompt,
+duplicate checkboxes and keys listed more than once aren't eligible.
 
 ```sh
-rbw ssh-agent yolo       # choose keys and time (8 hours by default)
-rbw ssh-agent yolo 30m   # choose keys for half an hour
-rbw ssh-agent yolo 8h --sync  # refresh the vault before choosing keys
-rbw ssh-agent yolo 8h --allow-forwarded  # also sign one forwarding hop away
+rbw ssh-agent yolo keys                                # configure allowed keys in Bitwarden
+rbw ssh-agent yolo on                                  # choose time (8h, 16h or custom hours) and start
+rbw ssh-agent yolo on --ttl 16h                        # start for 16 hours without a prompt
+rbw ssh-agent yolo on --ttl 8h --sync                  # refresh the vault before starting
+rbw ssh-agent yolo on --ttl 16h --allow-forwarded      # also sign one forwarding hop away
 rbw ssh-agent yolo status
 rbw ssh-agent yolo off
 ```
 
 Starting requires an interactive terminal and an unlocked vault. By default
-YOLO lists SSH keys from the local vault without requesting a sync, even
-on the first run after upgrading. Older copies authenticate individual
+`yolo on` reads SSH keys from the local vault without requesting a sync,
+even on the first run after upgrading. Older copies authenticate individual
 values but not which checkbox belongs to which key. Check the fingerprints
-in the approval prompt. A failed integrity check stops selection.
+in the approval prompt. A failed integrity check stops activation.
 
 If a key is missing or you changed a checkbox elsewhere, use `--sync`
-to refresh the list. `init` and `--sync` show elapsed time while syncing
+to refresh the list. `keys` and `--sync` show elapsed time while syncing
 and stop if the sync fails. If you need to log in first, the login's own
 sync counts as the refresh. To leave the terminal to the password prompt,
 rbw shows the elapsed time for a new login only when it finishes. The
 agent's regular background sync is unchanged.
 
-Type to filter the list, move with the arrow keys and toggle with
-Space. All eligible keys start selected. Filtering doesn't deselect hidden
-keys. Enter reviews the selection; Escape cancels. Give a positive whole
-number of seconds (`s`), minutes (`m`) or hours (`h`), at most 24 hours.
-Check the keys and time before approving. Even with an unlocked vault the
-agent asks for a fresh approval on macOS (Touch ID, Apple Watch or login
-password), or for the master password through pinentry elsewhere.
-`RBW_NONINTERACTIVE` can't start YOLO. Until approval finishes, an idle
-lock cancels the selection: unlock and choose again. The agent never
-extends the vault's idle timer to wait for a decision.
+`rbw ssh-agent yolo on` authorizes all SSH keys with `rbw.ssh.yolo`
+checked, prints each key's status and the security notice, and goes
+straight to verification without asking to pick keys or confirm `[y/N]`.
+With `--ttl`, give a positive whole number of seconds (`s`), minutes (`m`)
+or hours (`h`), at most 24 hours; without `--ttl`, choose `8h`, `16h`, or
+enter a custom number of hours (1–24, or a duration like `30m`). Even with
+an unlocked vault the agent asks for a fresh approval on macOS (Touch ID,
+Apple Watch or login password), or for the master password through
+pinentry elsewhere. `RBW_NONINTERACTIVE` can't start YOLO. Until approval
+finishes, an idle lock cancels the request: unlock and start again. The
+agent never extends the vault's idle timer to wait for a decision.
 
 **Any program that can reach your SSH agent socket can use these keys to
 sign, including to log in to any host that accepts them.** Use separate

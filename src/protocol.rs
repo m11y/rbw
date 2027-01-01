@@ -219,6 +219,15 @@ pub type Secret = zeroize::Zeroizing<String>;
 // A policy limit on unattended signing, not a limit of the timer.
 pub const YOLO_MAX_SECONDS: u64 = 24 * 60 * 60;
 
+#[derive(
+    serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq,
+)]
+pub struct YoloTarget {
+    pub id: String,
+    pub revision: String,
+    pub shared: bool,
+}
+
 // Only public information crosses the control socket, never a signing key.
 #[derive(
     serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq,
@@ -228,6 +237,10 @@ pub struct YoloKey {
     pub fingerprint: String,
     pub algorithm: String,
     pub policy: YoloPolicy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<YoloTarget>,
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 pub const YOLO_FIELD: &str = "rbw.ssh.yolo";
@@ -238,11 +251,7 @@ pub const YOLO_FIELD: &str = "rbw.ssh.yolo";
 pub enum YoloPolicy {
     Enabled,
     Disabled,
-    Missing {
-        id: String,
-        revision: String,
-        shared: bool,
-    },
+    Missing,
     DuplicateKey,
     Reprompt,
     ReadOnly,
