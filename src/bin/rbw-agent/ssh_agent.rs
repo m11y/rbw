@@ -1175,7 +1175,6 @@ mod tests {
                 #[cfg(target_os = "macos")]
                 biometric_unlock: None,
                 last_environment: rbw::protocol::Environment::default(),
-                #[cfg(feature = "clipboard")]
                 clipboard: None,
             },
         ));
